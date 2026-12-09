@@ -3460,6 +3460,7 @@
             stationEl.value = log.station || '';
             fullEl.checked = !!log.fullTank;
             typeEl.value = log.fuelType || 'oil';
+            FUEL_EDIT_TRIPLE.recent = [FUEL_EDIT_TRIPLE.priceId, FUEL_EDIT_TRIPLE.totalId, FUEL_EDIT_TRIPLE.litersId];
             openModalPanel('edit-fuel-modal');
         }
 
@@ -3679,6 +3680,7 @@
 
             updateFuelTypeSelection(type === 'gas' ? 'gas' : 'oil');
 
+            FUEL_ADD_TRIPLE.recent = [];
             openModalPanel('fuel-modal');
         }
 
@@ -3762,30 +3764,31 @@
             return (Math.round(n * 100) / 100).toFixed(2);
         }
 
+        // Any two of liters / price-per-litre / total determine the third.
+        // ids.recent lists the fields the user touched, most recent first; the field
+        // that is NOT among the two most recent is the one recalculated.
         function syncFuelTripleFields(ids, changedFieldId) {
             const litersEl = document.getElementById(ids.litersId);
             const priceEl = document.getElementById(ids.priceId);
             const totalEl = document.getElementById(ids.totalId);
             if (!litersEl || !priceEl || !totalEl) return;
-
+            const byId = {};
+            byId[ids.litersId] = litersEl;
+            byId[ids.priceId] = priceEl;
+            byId[ids.totalId] = totalEl;
+            ids.recent = (ids.recent || []).filter(function (id) { return id !== changedFieldId; });
+            if (parseFuelAmountInput(byId[changedFieldId]) == null) return; // cleared / invalid: keep others as-is
+            ids.recent.unshift(changedFieldId);
+            ids.recent = ids.recent.filter(function (id) { return parseFuelAmountInput(byId[id]) != null; });
+            if (ids.recent.length < 2) return;
+            const keep = ids.recent.slice(0, 2);
+            const target = [ids.litersId, ids.priceId, ids.totalId].filter(function (id) { return keep.indexOf(id) < 0; })[0];
             const liters = parseFuelAmountInput(litersEl);
             const price = parseFuelAmountInput(priceEl);
             const total = parseFuelAmountInput(totalEl);
-
-            const setVal = (el, val) => {
-                el.value = formatFuelAmount(val);
-            };
-
-            if (changedFieldId === ids.litersId) {
-                if (liters != null && price != null) setVal(totalEl, liters * price);
-                else if (liters != null && total != null) setVal(priceEl, total / liters);
-            } else if (changedFieldId === ids.priceId) {
-                if (liters != null && price != null) setVal(totalEl, liters * price);
-                else if (price != null && total != null) setVal(litersEl, total / price);
-            } else if (changedFieldId === ids.totalId) {
-                if (liters != null && total != null) setVal(priceEl, total / liters);
-                else if (price != null && total != null) setVal(litersEl, total / price);
-            }
+            if (target === ids.totalId) totalEl.value = formatFuelAmount(liters * price);
+            else if (target === ids.priceId) priceEl.value = formatFuelAmount(total / liters);
+            else litersEl.value = formatFuelAmount(total / price);
         }
 
         function onFuelAddInput(changedFieldId) {
