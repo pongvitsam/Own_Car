@@ -1057,8 +1057,24 @@
         let _dashSecondaryPaint = 0;
         let _calendarSelectorsReady = false;
         let gasPendingMutations = 0;
-        let gasRetryQueue = [];
+        const GAS_QUEUE_KEY = 'myhome_carcare_gas_queue_v1';
+        const GAS_FAILED_KEY = 'myhome_carcare_gas_failed_v1';
+        function loadGasJobs(key) {
+            try {
+                const arr = JSON.parse(localStorage.getItem(key) || '[]');
+                return Array.isArray(arr) ? arr : [];
+            } catch (e) { return []; }
+        }
+        let gasRetryQueue = loadGasJobs(GAS_QUEUE_KEY);   // survives app close
+        let gasFailedJobs = loadGasJobs(GAS_FAILED_KEY);  // gave up after retries; user can resend
         let gasRetryInFlight = false;
+        function persistGasJobs() {
+            try {
+                localStorage.setItem(GAS_QUEUE_KEY, JSON.stringify(gasRetryQueue));
+                localStorage.setItem(GAS_FAILED_KEY, JSON.stringify(gasFailedJobs));
+            } catch (e) { console.warn('persist sync queue failed', e); }
+            renderGasSyncBadge();
+        }
         const _odoCache = new Map();
         let vehiclePickConfirmed = false;
         let pendingVehiclePickId = null;
@@ -1723,6 +1739,39 @@
             if (pill) pill.classList.add('hidden');
         }
 
+        function renderGasSyncBadge() {
+            if (typeof document === 'undefined' || !document.body) return;
+            let b = document.getElementById('gas-sync-badge');
+            const failed = gasFailedJobs.length;
+            const pending = gasRetryQueue.length + (gasRetryInFlight ? 1 : 0);
+            if (!failed && !pending) { if (b) b.remove(); return; }
+            if (!b) {
+                b = document.createElement('button');
+                b.id = 'gas-sync-badge';
+                b.type = 'button';
+                b.onclick = function () { resendFailedGasJobs(true); };
+                b.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;border:0;border-radius:999px;padding:8px 14px;font:700 12px sans-serif;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25);';
+                document.body.appendChild(b);
+            }
+            if (failed) {
+                b.style.background = '#dc2626';
+                b.textContent = 'ส่งขึ้น Sheet ไม่สำเร็จ ' + failed + ' รายการ — แตะเพื่อส่งใหม่';
+            } else {
+                b.style.background = '#d97706';
+                b.textContent = 'กำลังซิงค์ ' + pending + ' รายการ…';
+            }
+        }
+
+        function resendFailedGasJobs(manual) {
+            if (gasFailedJobs.length) {
+                gasFailedJobs.forEach(function (j) { j.tries = 0; gasRetryQueue.push(j); });
+                gasFailedJobs = [];
+                persistGasJobs();
+            }
+            if (manual && typeof showToast === 'function') showToast('กำลังส่งข้อมูลขึ้น Google Sheet อีกครั้ง');
+            flushGasRetryQueue();
+        }
+
         function waitGasReady(timeoutMs) {
             if (GasBridge.ready) return Promise.resolve(true);
             return new Promise((resolve) => {
@@ -1974,7 +2023,11 @@
         function setupGasAutoPull() {
             if (window.__gasAutoPullBound) return;
             window.__gasAutoPullBound = true;
-            gasLastPullAt = Date.now();
+            gasLastPullAt = 0;
+            window.addEventListener('online', function () { resendFailedGasJobs(false); autoPullFromGas(); });
+            document.addEventListener('visibilitychange', function () { if (!document.hidden) flushGasRetryQueue(); });
+            flushGasRetryQueue();
+            autoPullFromGas();
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) autoPullFromGas();
             });
@@ -1984,6 +2037,7 @@
 
         function enqueueGasRetry(action, payload) {
             gasRetryQueue.push({ action: action, payload: payload, tries: 0 });
+            persistGasJobs();
             flushGasRetryQueue();
         }
 
@@ -1992,6 +2046,7 @@
             gasRetryInFlight = true;
             const job = gasRetryQueue.shift();
             gasPendingMutations += 1;
+            persistGasJobs();
             try {
                 const result = await gasCall(job.action, job.payload || {});
                 if (!result || result.success === false) {
@@ -2003,11 +2058,16 @@
                 if (job.tries < 3) {
                     gasRetryQueue.push(job);
                 } else {
-                    console.warn('Sheet sync dropped after retries:', job.action, err);
+                    console.warn('Sheet sync failed after retries:', job.action, err);
+                    gasFailedJobs.push(job);
+                    if (typeof showToast === 'function') {
+                        showToast('ส่งข้อมูลขึ้น Google Sheet ไม่สำเร็จ — ข้อมูลยังอยู่ในเครื่อง แตะปุ่มแดงมุมซ้ายล่างเพื่อส่งใหม่', 'error');
+                    }
                 }
             } finally {
                 gasPendingMutations = Math.max(0, gasPendingMutations - 1);
                 gasRetryInFlight = false;
+                persistGasJobs();
                 if (gasRetryQueue.length) {
                     setTimeout(flushGasRetryQueue, 4000);
                 }
