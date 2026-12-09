@@ -131,7 +131,7 @@ function deleteMaintenanceLog(logId) {
     var rows = getAllRowsAsObjects_(SHEET_NAMES.MAINTENANCE);
     var existing = rows.find(function (r) { return String(r.logId) === String(logId); });
     if (!existing) {
-      return { success: false, error: 'ไม่พบรายการ' };
+      return { success: true, logId: logId, alreadyDeleted: true }; // idempotent
     }
     deleteRowById_(SHEET_NAMES.MAINTENANCE, 'logId', logId);
     return { success: true, logId: logId, vehicleId: String(existing.vehicleId) };
