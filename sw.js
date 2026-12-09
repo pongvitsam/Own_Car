@@ -1,5 +1,5 @@
 /* MyHome CarCare service worker — offline shell for GitHub Pages */
-const CACHE = 'carcare-7cc77a20c7';
+const CACHE = 'carcare-fbb5bc4543';
 const ASSETS = [
   './',
   './index.html',

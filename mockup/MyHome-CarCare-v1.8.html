@@ -774,15 +774,15 @@
                 <div class="grid grid-cols-3 gap-2">
                     <div>
                         <label class="block font-bold text-slate-500 mb-1">จำนวนลิตร (L)</label>
-                        <input type="number" step="0.01" id="fuel-liters" placeholder="เช่น 45.21" oninput="onFuelAddInput('fuel-liters')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
+                        <input type="number" step="any" id="fuel-liters" placeholder="เช่น 45.21" oninput="onFuelAddInput('fuel-liters')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-500 mb-1">บาท / ลิตร</label>
-                        <input type="number" step="0.01" id="fuel-price-liter" placeholder="เช่น 38.45" oninput="onFuelAddInput('fuel-price-liter')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
+                        <input type="number" step="any" id="fuel-price-liter" placeholder="เช่น 38.45" oninput="onFuelAddInput('fuel-price-liter')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-500 mb-1">ยอดเงินรวม (บาท)</label>
-                        <input type="number" step="0.01" id="fuel-total-cost" placeholder="คำนวณอัตโนมัติ" oninput="onFuelAddInput('fuel-total-cost')" class="w-full bg-indigo-50/50 border border-indigo-100 rounded-xl p-2 text-xs font-black text-indigo-950" required>
+                        <input type="number" step="any" id="fuel-total-cost" placeholder="คำนวณอัตโนมัติ" oninput="onFuelAddInput('fuel-total-cost')" class="w-full bg-indigo-50/50 border border-indigo-100 rounded-xl p-2 text-xs font-black text-indigo-950" required>
                     </div>
                 </div>
 
@@ -844,15 +844,15 @@
                 <div class="grid grid-cols-3 gap-2">
                     <div>
                         <label class="block font-bold text-slate-500 mb-1">ลิตร</label>
-                        <input type="number" step="0.01" id="edit-fuel-liters" oninput="onFuelEditInput('edit-fuel-liters')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
+                        <input type="number" step="any" id="edit-fuel-liters" oninput="onFuelEditInput('edit-fuel-liters')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-500 mb-1">บาท/ลิตร</label>
-                        <input type="number" step="0.01" id="edit-fuel-price" oninput="onFuelEditInput('edit-fuel-price')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
+                        <input type="number" step="any" id="edit-fuel-price" oninput="onFuelEditInput('edit-fuel-price')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-500 mb-1">ยอดรวม</label>
-                        <input type="number" step="0.01" id="edit-fuel-total" oninput="onFuelEditInput('edit-fuel-total')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
+                        <input type="number" step="any" id="edit-fuel-total" oninput="onFuelEditInput('edit-fuel-total')" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-bold" required>
                     </div>
                 </div>
                 <div>
@@ -2406,7 +2406,10 @@
                 if (!l || l.vehicleId !== vehicleId) return;
                 const odo = Number(l.odo) || 0;
                 const d = String(l.date || '');
-                if (!date || !d || d <= date) {
+                if (date && d && d === date) {
+                    return; // same-day entries order by odometer; don't constrain each other
+                }
+                if (!date || !d || d < date) {
                     if (odo > min) min = odo;
                 } else if (max == null || odo < max) {
                     max = odo;

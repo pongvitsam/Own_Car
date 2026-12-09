@@ -128,3 +128,15 @@ describe('runtime guards: inline copies in the app match lib', () => {
     });
   });
 });
+
+describe('odometer bounds with same-day entries', () => {
+  it('same-day fills do not constrain each other', () => {
+    const fuel = [
+      { id: 'A', vehicleId: 'V', odo: 238011, date: '2026-12-07' },
+      { id: 'B', vehicleId: 'V', odo: 238367, date: '2026-12-07' },
+      { id: 'P', vehicleId: 'V', odo: 237635, date: '2026-12-06' },
+      { id: 'N', vehicleId: 'V', odo: 238725, date: '2026-12-08' },
+    ];
+    assert.deepEqual(odometerBoundsForDate('V', 'A', '2026-12-07', [], fuel), { min: 237635, max: 238725 });
+  });
+});
