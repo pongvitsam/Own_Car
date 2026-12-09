@@ -1263,7 +1263,13 @@
                 if (!item || item.id == null) return;
                 map.set(String(item.id), item);
             };
-            if (preferLocal) {
+            if (preferLocal instanceof Set) {
+                // Remote wins (so edits from other devices arrive), except records with unsent local changes.
+                (localArr || []).forEach(put);
+                (remoteArr || []).forEach(function (item) {
+                    if (item && item.id != null && !preferLocal.has(String(item.id))) put(item);
+                });
+            } else if (preferLocal) {
                 (remoteArr || []).forEach(put);
                 (localArr || []).forEach(put);
             } else {
@@ -1953,7 +1959,13 @@
                 fuelLogs: withoutTombstoned(remote.fuelLogs)
             });
             const preferSelected = opts.keepSelected ? state.selectedVehicleId : null;
-            const preferLocal = !!opts.preferLocal;
+            const pendingIds = new Set();
+            gasRetryQueue.concat(gasFailedJobs).forEach(function (j) {
+                if (j && j.payload && j.payload.id != null) pendingIds.add(String(j.payload.id));
+            });
+            // Pulls: remote wins except ids with unsent local changes. Non-pull callers keep old behaviour.
+            const preferLocal = opts.preferLocal ? pendingIds : false;
+            const hasUnsent = gasFailedJobs.length > 0;
             const remoteVehicles = Array.isArray(remote.vehicles) ? remote.vehicles : [];
             if (remoteVehicles.length) {
                 state.vehicles = mergeRecordsById(state.vehicles, remoteVehicles, preferLocal);
@@ -1971,7 +1983,7 @@
             if (Array.isArray(remote.fuelLogs)) {
                 state.fuelLogs = mergeRecordsById(state.fuelLogs, remote.fuelLogs, preferLocal);
             }
-            if (Array.isArray(remote.alerts) && remote.alerts.length && !preferLocal) {
+            if (Array.isArray(remote.alerts) && remote.alerts.length && !hasUnsent) {
                 state.alerts = remote.alerts;
             }
             if (Array.isArray(remote.lineLogs)) state.lineLogs = remote.lineLogs;

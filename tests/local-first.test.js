@@ -127,3 +127,13 @@ describe('built app script', () => {
     });
   });
 });
+
+describe('pull merge: edits from other devices arrive', () => {
+  it('remote wins unless the id has unsent local changes', () => {
+    const local = [{ id: 'A', liters: 1 }, { id: 'B', liters: 2 }, { id: 'L', liters: 9 }];
+    const remote = [{ id: 'A', liters: 10 }, { id: 'B', liters: 20 }, { id: 'R', liters: 5 }];
+    const merged = mergeRecordsById(local, remote, new Set(['B']));
+    const byId = Object.fromEntries(merged.map((r) => [r.id, r.liters]));
+    assert.deepEqual(byId, { A: 10, B: 2, L: 9, R: 5 });
+  });
+});
