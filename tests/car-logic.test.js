@@ -567,3 +567,22 @@ describe('annual report stats', () => {
     assert.notEqual(Math.round(mazda.total), Math.round(click.total));
   });
 });
+
+describe('fuel efficiency sanity guards', () => {
+  const { computeFuelLogMetrics } = require('../lib/car-logic');
+  const row = (id, date, odo, liters) => ({ id, vehicleId: 'V', date, odo, liters, totalCost: liters * 17, fullTank: true, fuelType: 'gas' });
+
+  it('flags thousands of km/L as an anomaly instead of computing it', () => {
+    const m = computeFuelLogMetrics('V', [row('a', '2026-12-06', 237552, 38.8), row('b', '2026-12-06', 237635, 0.1)]);
+    const b = m.logs.find((l) => l.id === 'b');
+    assert.equal(b.calculatedEfficiency, undefined);
+    assert.ok(b.efficiencyAnomaly);
+    assert.equal(m.efficiencyCount, 0);
+  });
+
+  it('orders same-day fills by odometer, not insertion order', () => {
+    const m = computeFuelLogMetrics('V', [row('b', '2026-12-07', 1400, 40), row('a', '2026-12-07', 1000, 40), row('c', '2026-12-08', 1800, 40)]);
+    assert.deepEqual(m.logs.map((l) => l.id), ['a', 'b', 'c']);
+    assert.equal(m.logs[1].calculatedEfficiency, 10);
+  });
+});

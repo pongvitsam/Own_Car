@@ -105,7 +105,7 @@ describe('integration: multi-decade vehicle lifecycle', () => {
 
   it('year 2026 — mixed logs, report year defaults, partial urgency', () => {
     maintenanceLogs.push(maintenanceEntry({ year: 2026, odo: 30000, cost: 3500 }));
-    fuelLogs.push(fuelEntry({ year: 2026, odo: 32000, fullTank: true }));
+    fuelLogs.push(fuelEntry({ year: 2026, odo: 32000, liters: 1800, fullTank: true }));
 
     const now = parseIsoDate('2026-06-06');
     const { years, yearCounts } = getMaintenanceYearsForVehicle(maintenanceLogs, V);
@@ -131,7 +131,7 @@ describe('integration: multi-decade vehicle lifecycle', () => {
   });
 
   it('year 2027 — alert triggers on km, fuel efficiency computed', () => {
-    fuelLogs.push(fuelEntry({ year: 2027, odo: 36000, liters: 35, fullTank: true }));
+    fuelLogs.push(fuelEntry({ year: 2027, odo: 36000, liters: 340, fullTank: true }));
     const now = parseIsoDate('2027-03-01');
 
     const result = evaluateAlert(alerts[0], vehicle, 36000, now);
@@ -222,15 +222,15 @@ describe('integration: chronological fuel segments over decades', () => {
   it('Fuelio metrics across sparse multi-year fill history', () => {
     const logs = [
       fuelEntry({ year: 2000, odo: 10000 }),
-      fuelEntry({ year: 2010, odo: 20000 }),
-      fuelEntry({ year: 2020, odo: 30000 }),
-      fuelEntry({ year: 2030, odo: 40000 }),
+      fuelEntry({ year: 2010, odo: 10400 }),
+      fuelEntry({ year: 2020, odo: 10800 }),
+      fuelEntry({ year: 2030, odo: 11200 }),
     ];
     const metrics = computeFuelLogMetrics(V, logs);
     assert.equal(metrics.efficiencyCount, 3);
-    assert.equal(metrics.avgEfficiency, 250);
+    assert.equal(metrics.avgEfficiency, 10);
     metrics.logs.slice(1).forEach((log) => {
-      assert.equal(log.calculatedEfficiency, 250);
+      assert.equal(log.calculatedEfficiency, 10);
     });
   });
 });

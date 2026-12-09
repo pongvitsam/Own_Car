@@ -1068,6 +1068,23 @@
         let gasRetryQueue = loadGasJobs(GAS_QUEUE_KEY);   // survives app close
         let gasFailedJobs = loadGasJobs(GAS_FAILED_KEY);  // gave up after retries; user can resend
         let gasRetryInFlight = false;
+        // Tombstones: ids deleted locally whose delete hasn't reached the Sheet yet.
+        // Without them a pull would merge the old Sheet row back in ("can't delete").
+        const GAS_TOMBSTONE_KEY = 'myhome_carcare_gas_deleted_v1';
+        let gasTombstones = loadGasJobs(GAS_TOMBSTONE_KEY);
+        function saveTombstones() {
+            try { localStorage.setItem(GAS_TOMBSTONE_KEY, JSON.stringify(gasTombstones)); } catch (e) {}
+        }
+        function addTombstone(id) {
+            if (id != null && gasTombstones.indexOf(String(id)) < 0) { gasTombstones.push(String(id)); saveTombstones(); }
+        }
+        function removeTombstone(id) {
+            const i = gasTombstones.indexOf(String(id));
+            if (i >= 0) { gasTombstones.splice(i, 1); saveTombstones(); }
+        }
+        function withoutTombstoned(arr) {
+            return Array.isArray(arr) ? arr.filter(function (r) { return !r || gasTombstones.indexOf(String(r.id)) < 0; }) : arr;
+        }
         function persistGasJobs() {
             try {
                 localStorage.setItem(GAS_QUEUE_KEY, JSON.stringify(gasRetryQueue));
@@ -1929,6 +1946,12 @@
             opts = opts || {};
             if (shouldSkipRemoteApply(gasPendingMutations, gasRetryQueue.length) && !opts.force) return;
             const keepAdmin = state.adminAuthenticated;
+            remote = Object.assign({}, remote, {
+                vehicles: withoutTombstoned(remote.vehicles),
+                categories: withoutTombstoned(remote.categories),
+                maintenanceLogs: withoutTombstoned(remote.maintenanceLogs),
+                fuelLogs: withoutTombstoned(remote.fuelLogs)
+            });
             const preferSelected = opts.keepSelected ? state.selectedVehicleId : null;
             const preferLocal = !!opts.preferLocal;
             const remoteVehicles = Array.isArray(remote.vehicles) ? remote.vehicles : [];
@@ -2053,6 +2076,7 @@
                     throw new Error((result && result.error) || 'บันทึก Sheet ไม่สำเร็จ');
                 }
                 gasLastPullAt = Date.now();
+                if (/^delete/.test(job.action) && job.payload && job.payload.id != null) removeTombstone(job.payload.id);
             } catch (err) {
                 job.tries += 1;
                 if (job.tries < 3) {
@@ -2081,6 +2105,7 @@
                 renderVehiclesCarousel();
             }
             if (!isGasSyncEnabled()) return { local: true };
+            if (/^delete/.test(action) && payload && payload.id != null) addTombstone(payload.id);
             enqueueGasRetry(action, payload || {});
             return { success: true, pending: true };
         }
@@ -3109,7 +3134,19 @@
             return null;
         }
 
+        const MAX_PLAUSIBLE_KM_PER_L = 60;
+        const MIN_PLAUSIBLE_KM_PER_L = 1;
+        const MIN_PLAUSIBLE_PRICE_PER_L = 5;
+        const MAX_PLAUSIBLE_PRICE_PER_L = 60;
+
+        function compareFuelLogsChronological(a, b) {
+            const d = String(a.date || '').localeCompare(String(b.date || ''));
+            if (d !== 0) return d;
+            return (Number(a.odo) || 0) - (Number(b.odo) || 0);
+        }
+
         function enrichFuelLogsWithMetrics(logs) {
+            logs = logs.slice().sort(compareFuelLogsChronological);
             const enriched = logs.map(l => ({ ...l, fuelType: l.fuelType || 'oil' }));
             for (let i = 0; i < enriched.length; i++) {
                 const current = enriched[i];
@@ -3118,8 +3155,14 @@
                 if (!prev) continue;
                 const distance = current.odo - prev.odo;
                 if (distance > 0 && Number(current.liters) > 0) {
+                    const kmPerL = distance / current.liters;
+                    if (kmPerL > MAX_PLAUSIBLE_KM_PER_L || kmPerL < MIN_PLAUSIBLE_KM_PER_L) {
+                        // Implausible (typo or missing fill in between): don't pollute averages/charts
+                        current.efficiencyAnomaly = { distance: distance, kmPerL: kmPerL };
+                        continue;
+                    }
                     current.segmentDistance = distance;
-                    current.calculatedEfficiency = distance / current.liters;
+                    current.calculatedEfficiency = kmPerL;
                     current.costPerKm = current.totalCost / distance;
                 }
             }
@@ -3160,7 +3203,7 @@
             const box = document.getElementById('fuel-family-compare');
             if (!box) return;
             const rows = (state.vehicles || []).map(v => {
-                const logs = (state.fuelLogs || []).filter(l => l && l.vehicleId === v.id).sort((a, b) => new Date(a.date) - new Date(b.date));
+                const logs = (state.fuelLogs || []).filter(l => l && l.vehicleId === v.id).sort(compareFuelLogsChronological);
                 const enriched = enrichFuelLogsWithMetrics(logs);
                 const withEff = enriched.filter(l => l.calculatedEfficiency != null);
                 const avg = withEff.length ? withEff.reduce((s, l) => s + l.calculatedEfficiency, 0) / withEff.length : null;
@@ -3259,7 +3302,13 @@
             }
         }
 
-        function renderFuelSegmentChips(segment) {
+        function renderFuelSegmentChips(segment, log) {
+            if (!segment && log && log.efficiencyAnomaly) {
+                return `<div class="fuel-row-segment"><span class="fuel-segment-chip fuel-segment-chip--warn"><i class="fa-solid fa-triangle-exclamation"></i> ตรวจสอบข้อมูล: ${log.efficiencyAnomaly.distance.toLocaleString()} กม. / ${Number(log.liters).toFixed(1)} ล. ผิดปกติ (ลิตร/ไมล์/ถังก่อนหน้าอาจไม่ครบ)</span></div>`;
+            }
+            if (!segment && log && Number(log.pricePerLiter) && (log.pricePerLiter < MIN_PLAUSIBLE_PRICE_PER_L || log.pricePerLiter > MAX_PLAUSIBLE_PRICE_PER_L)) {
+                return `<div class="fuel-row-segment"><span class="fuel-segment-chip fuel-segment-chip--warn"><i class="fa-solid fa-triangle-exclamation"></i> ราคา ${Number(log.pricePerLiter).toFixed(2)} บ./ล. ผิดปกติ — ตรวจสอบจำนวนลิตร/ยอดเงิน</span></div>`;
+            }
             if (!segment) {
                 return `<div class="fuel-row-segment"><span class="fuel-segment-chip fuel-segment-chip--muted"><i class="fa-solid fa-circle-info"></i> รอเติมเต็มถังครั้งถัดไปเพื่อคำนวณ</span></div>`;
             }
@@ -3283,7 +3332,7 @@
             const vehicleId = state.selectedVehicleId;
             const logs = state.fuelLogs
                 .filter(l => l && l.vehicleId === vehicleId)
-                .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+                .sort(compareFuelLogsChronological);
 
             const enriched = enrichFuelLogsWithMetrics(logs);
 
@@ -3369,7 +3418,7 @@
                             <button type="button" onclick="openEditFuelModal('${l.id}')" class="log-row-icon-btn log-row-icon-btn--edit shrink-0" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
                             <button type="button" onclick="deleteFuelLog('${l.id}')" class="log-row-icon-btn log-row-icon-btn--delete shrink-0" title="ลบ"><i class="fa-solid fa-trash-can"></i></button>
                         </div>
-                        ${renderFuelSegmentChips(segment)}
+                        ${renderFuelSegmentChips(segment, l)}
                     </div>
                 `;
             });
@@ -3379,7 +3428,7 @@
         function computeFuelSegmentAfterSave(vehicleId, entryId) {
             const logs = state.fuelLogs
                 .filter(l => l.vehicleId === vehicleId)
-                .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+                .sort(compareFuelLogsChronological);
             const enriched = enrichFuelLogsWithMetrics(logs);
             const entry = enriched.find(l => l.id === entryId);
             return getFuelSegmentStats(entry);
@@ -3441,6 +3490,9 @@
             if (!litersParsed.ok) { showToast(litersParsed.error, 'error'); return; }
             if (!priceParsed.ok) { showToast(priceParsed.error, 'error'); return; }
             if (!totalParsed.ok) { showToast(totalParsed.error, 'error'); return; }
+            if (litersParsed.value > 0 && (totalParsed.value / litersParsed.value < MIN_PLAUSIBLE_PRICE_PER_L || totalParsed.value / litersParsed.value > MAX_PLAUSIBLE_PRICE_PER_L)) {
+                if (!confirm('ยอดเงิน ' + totalParsed.value + ' บาท ต่อ ' + litersParsed.value + ' ลิตร = ' + (totalParsed.value / litersParsed.value).toFixed(2) + ' บาท/ลิตร ดูผิดปกติ\nกดตกลงเพื่อบันทึกต่อ')) return;
+            }
             const newOdo = odoParsed.value;
             const prevMax = maxOdometerOfLogs(log.vehicleId, id);
             const bounds = odometerBoundsForDate(log.vehicleId, id, dateEl.value);
@@ -4202,6 +4254,9 @@
             const liters = litersParsed.value;
             const price = priceParsed.value;
             const totalCost = totalParsed.value;
+            if (liters > 0 && (totalCost / liters < MIN_PLAUSIBLE_PRICE_PER_L || totalCost / liters > MAX_PLAUSIBLE_PRICE_PER_L)) {
+                if (!confirm('ยอดเงิน ' + totalCost + ' บาท ต่อ ' + liters + ' ลิตร = ' + (totalCost / liters).toFixed(2) + ' บาท/ลิตร ดูผิดปกติ\nตรวจสอบจำนวนลิตรและยอดเงินแล้วหรือยัง? กดตกลงเพื่อบันทึกต่อ')) return;
+            }
             const fullTank = fullTankEl.checked;
             const fuelDate = (el('fuel-date') && el('fuel-date').value) || new Date().toISOString().split('T')[0];
             const fuelType = fuelTypeEl.value === 'gas' ? 'gas' : 'oil';

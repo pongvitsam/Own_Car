@@ -78,7 +78,12 @@ describe('runtime guards: inline copies in the app match lib', () => {
 
   const ctx = { state: { vehicles: [], maintenanceLogs: [], fuelLogs: [] } };
   vm.createContext(ctx);
-  ['ensureStateShape', 'parseRequiredNumber', 'nextEntityId', 'odometerBoundsForDate', 'findPreviousSameTypeFullTank', 'enrichFuelLogsWithMetrics'].forEach((n) => {
+  ['MAX_PLAUSIBLE_KM_PER_L', 'MIN_PLAUSIBLE_KM_PER_L'].forEach((n) => {
+    const m = html.match(new RegExp('const ' + n + ' = ([0-9.]+);'));
+    assert.ok(m, n + ' missing from app');
+    ctx[n] = Number(m[1]);
+  });
+  ['compareFuelLogsChronological', 'ensureStateShape', 'parseRequiredNumber', 'nextEntityId', 'odometerBoundsForDate', 'findPreviousSameTypeFullTank', 'enrichFuelLogsWithMetrics'].forEach((n) => {
     vm.runInContext(extract(n), ctx);
   });
 
